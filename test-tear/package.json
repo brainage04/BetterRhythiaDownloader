@@ -1,0 +1,15 @@
+{
+  "name": "better-rhythia-downloader-tear",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test:tear": "tear test betterrhythia.tear.ts --fixed --runs 300 --seed 6016",
+    "test:plant": "tear test betterrhythia.tear.ts --plant-bug --runs 30 --seed 6016",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "0.3.1",
+    "@types/bun": "1.4.5",
+    "typescript": "5.9.3"
+  }
+}

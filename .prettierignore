@@ -1,4 +1,5 @@
 node_modules/
+test-tear/
 dist/
 store-assets/**/*-captures/
 store-assets/raw-captures/
