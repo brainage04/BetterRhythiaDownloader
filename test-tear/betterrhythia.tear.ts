@@ -512,8 +512,14 @@ class BrowserProbe {
 }
 
 const browserHost = host<BrowserProbe, Action, Reply, BrowserSnapshot>({
-  open() {
-    return new BrowserProbe();
+  open(ctx) {
+    if (ctx.bug !== 'does-not-abort') return new BrowserProbe();
+    const buggy = SOURCE.replace(
+      '    if (state.abortController) {\n      state.abortController.abort();\n      state.abortController = null;\n    }',
+      '    if (state.abortController) {\n      state.abortController = null;\n    }',
+    );
+    if (buggy === SOURCE) throw new Error('planted bug anchor not found');
+    return new BrowserProbe(buggy);
   },
   async act(probe, action) {
     return probe.act(action);
@@ -525,6 +531,7 @@ const browserHost = host<BrowserProbe, Action, Reply, BrowserSnapshot>({
 
 export const suite = test<Action, Model, { browser: typeof browserHost }>({
   id: 'better-rhythia-downloader-routes',
+  bug: 'does-not-abort',
   maxSteps: 30,
   hosts: { browser: browserHost },
   state: () => ({ expectedByRoute: {} }),
