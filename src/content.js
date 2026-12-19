@@ -13,6 +13,7 @@
     abortController: null,
     cache: new Map(),
     mapsById: new Map(),
+    mapsKey: null,
     scheduled: 0
   };
 
@@ -115,7 +116,7 @@
   }
 
   function decorateCards() {
-    if (!isMapsListing() || state.mapsById.size === 0) return;
+    if (!isMapsListing() || state.mapsKey !== routeKey() || state.mapsById.size === 0) return;
 
     for (const card of document.querySelectorAll(MAP_CARD_SELECTOR)) {
       const mapId = getMapIdFromHref(card.getAttribute("href"));
@@ -135,23 +136,29 @@
   }
 
   async function loadMapsForCurrentRoute() {
+    if (state.abortController) {
+      state.abortController.abort();
+      state.abortController = null;
+    }
+
     if (!isMapsListing()) {
       state.mapsById = new Map();
+      state.mapsKey = null;
       return;
     }
 
     const key = routeKey();
     if (state.cache.has(key)) {
       state.mapsById = state.cache.get(key);
+      state.mapsKey = key;
       decorateCards();
       return;
     }
 
-    if (state.abortController) {
-      state.abortController.abort();
-    }
-
-    state.abortController = new AbortController();
+    const controller = new AbortController();
+    state.abortController = controller;
+    state.mapsById = new Map();
+    state.mapsKey = null;
 
     try {
       const response = await fetch(API_URL, {
@@ -160,7 +167,7 @@
           "content-type": "application/json"
         },
         body: JSON.stringify(buildPayload()),
-        signal: state.abortController.signal
+        signal: controller.signal
       });
 
       if (!response.ok) {
@@ -172,6 +179,10 @@
         throw new Error(data.error);
       }
 
+      if (controller.signal.aborted || state.abortController !== controller || routeKey() !== key) {
+        return;
+      }
+
       const mapsById = new Map();
       for (const map of data.beatmaps || []) {
         if (typeof map.id === "number") mapsById.set(map.id, map);
@@ -179,10 +190,15 @@
 
       state.cache.set(key, mapsById);
       state.mapsById = mapsById;
+      state.mapsKey = key;
       decorateCards();
     } catch (error) {
       if (error.name !== "AbortError") {
         console.warn("[Better Rhythia Downloader] Could not load map downloads.", error);
+      }
+    } finally {
+      if (state.abortController === controller) {
+        state.abortController = null;
       }
     }
   }
