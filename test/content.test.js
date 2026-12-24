@@ -19,13 +19,20 @@ const LISTING = JSON.parse(read("test/fixtures/getBeatmaps.json"));
 const OTHER_LIST_MAP = { id: 42, beatmapFile: "https://static.rhythia.com/other-list.rhm" };
 const WAIT_LIMIT_MS = 5000;
 
-function openSite(address) {
+function openSite(address, { storageBlocked = false } = {}) {
   const { window } = new JSDOM(PAGE, {
     url: address,
     contentType: "application/xhtml+xml",
     runScripts: "outside-only"
   });
   const { document, localStorage } = window;
+  if (storageBlocked) {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new window.DOMException("Access is denied for this document.", "SecurityError");
+      }
+    });
+  }
   const site = { document, localStorage, asked: [], opened: [] };
   window.open = (url) => void site.opened.push(url);
   window.fetch = async (_url, { body }) => {
@@ -91,6 +98,11 @@ test("the cards get buttons after the site changes the page or hides explicit ma
     (await site.buttonOf(OTHER_LIST_MAP.id)).click();
     assert.deepEqual(site.opened, [OTHER_LIST_MAP.beatmapFile], name);
   }
+});
+
+test("the cards get buttons when the user blocks the site's storage", async () => {
+  const site = openSite("https://www.rhythia.com/maps", { storageBlocked: true });
+  await site.buttonOf(LISTING.beatmaps[0].id);
 });
 
 test("a filtered list is asked for with the filters the site puts in the address", async () => {

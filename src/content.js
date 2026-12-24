@@ -33,7 +33,11 @@
   }
 
   function showsExplicit() {
-    return localStorage.getItem(SHOW_EXPLICIT_SETTING) !== "false";
+    try {
+      return localStorage.getItem(SHOW_EXPLICIT_SETTING) !== "false";
+    } catch {
+      return true; // Chrome throws here when the user blocks the site's storage.
+    }
   }
 
   function listingKey() {
