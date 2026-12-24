@@ -1,0 +1,28 @@
+{
+  "total": 1336,
+  "viewPerPage": 50,
+  "currentPage": 2,
+  "beatmaps": [
+    {
+      "id": 19975,
+      "title": "Nabokov's Super Slumber Party - Beautiful Extratone Thing",
+      "difficulty": 5,
+      "ranked": false,
+      "beatmapFile": "https://static.rhythia.com/rhythia-2143-1792729618165.rhm"
+    },
+    {
+      "id": 19575,
+      "title": "Center garden - BRAIN AWARE",
+      "difficulty": 0,
+      "ranked": false,
+      "beatmapFile": "https://static.rhythia.com/rhythia-2143-1791839854488.sspm"
+    },
+    {
+      "id": 7256,
+      "title": "Gomitaro - osu! sucks",
+      "difficulty": 5,
+      "ranked": false,
+      "beatmapFile": "https://static.rhythia.com/rhythia-75a6ff35-3ffc-46a7-8679-c5ee7e8d1386-1735850731098.sspm"
+    }
+  ]
+}

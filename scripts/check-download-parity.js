@@ -132,12 +132,8 @@ function firstInjectedDownload() {
   };
 }
 
-function hasNativeDownloadAnchor() {
-  return Boolean(document.querySelector('a[href$=".sspm"], a[href*=".sspm?"]'));
-}
-
 function nativeDownloadUrl() {
-  const link = document.querySelector('a[href$=".sspm"], a[href*=".sspm?"]');
+  const link = document.querySelector('a[href$=".sspm"], a[href$=".rhm"]');
   return link ? link.href : "";
 }
 
@@ -198,7 +194,7 @@ async function main() {
 
     await Page.navigate({ url: injected.cardUrl });
     await Page.loadEventFired().catch(() => {});
-    await waitFor(Runtime, hasNativeDownloadAnchor, 20000);
+    await waitFor(Runtime, nativeDownloadUrl, 20000);
 
     const nativeUrl = await runInPage(Runtime, nativeDownloadUrl);
     const ok = injected.downloadUrl === nativeUrl;
