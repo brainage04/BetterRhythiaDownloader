@@ -16,7 +16,7 @@ const script = read(manifest.content_scripts[0].js[0]);
 const PAGE = read("test/fixtures/maps-page.xhtml");
 const LISTING = JSON.parse(read("test/fixtures/getBeatmaps.json"));
 
-const NEXT_PAGE_FILE = "https://static.rhythia.com/next-page.rhm";
+const OTHER_LIST_MAP = { id: 42, beatmapFile: "https://static.rhythia.com/other-list.rhm" };
 const WAIT_LIMIT_MS = 5000;
 
 function openSite(address) {
@@ -25,16 +25,26 @@ function openSite(address) {
     contentType: "application/xhtml+xml",
     runScripts: "outside-only"
   });
-  const site = { document: window.document, history: window.history, asked: [], opened: [] };
+  const { document, localStorage } = window;
+  const site = { document, localStorage, asked: [], opened: [] };
   window.open = (url) => void site.opened.push(url);
   window.fetch = async (_url, { body }) => {
     const wanted = JSON.parse(body);
     site.asked.push(wanted);
     const beatmaps =
-      wanted.page === 1 ? LISTING.beatmaps : [{ id: 42, beatmapFile: NEXT_PAGE_FILE }];
+      wanted.page === 1 && wanted.showExplicit !== false ? LISTING.beatmaps : [OTHER_LIST_MAP];
     return Response.json({ ...LISTING, beatmaps });
   };
   window.eval(script);
+  // The page and the extension have separate JavaScript objects in Chrome, so the site's own call
+  // never runs a function that the extension put on its copy of history.
+  site.changeAddress = (address) =>
+    window.History.prototype.pushState.call(window.history, null, "", address);
+  site.showCards = (...ids) => {
+    document.querySelector("main").innerHTML = ids
+      .map((id) => `<a href="/maps/${id}"></a>`)
+      .join("");
+  };
   site.card = (id) => site.document.querySelector(`a[href="/maps/${id}"]`);
   site.buttonOf = async (id) => {
     const giveUp = Date.now() + WAIT_LIMIT_MS;
@@ -67,14 +77,20 @@ test("every map card gets one button that downloads its map without opening the 
   );
 });
 
-test("the cards of the next page get their own buttons", async () => {
-  const site = openSite("https://www.rhythia.com/maps");
-  await site.buttonOf(LISTING.beatmaps[0].id);
+test("the cards get buttons after the site changes the page or hides explicit maps", async () => {
+  const changes = {
+    "next page": (site) => site.changeAddress("/maps?page=2"),
+    "Show explicit off": (site) => site.localStorage.setItem("maps_show_explicit", "false")
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const site = openSite("https://www.rhythia.com/maps");
+    await site.buttonOf(LISTING.beatmaps[0].id);
 
-  site.history.pushState(null, "", "/maps?page=2");
-  site.document.querySelector("main").innerHTML = '<a href="/maps/42"></a>';
-  (await site.buttonOf(42)).click();
-  assert.deepEqual(site.opened, [NEXT_PAGE_FILE]);
+    change(site);
+    site.showCards(OTHER_LIST_MAP.id);
+    (await site.buttonOf(OTHER_LIST_MAP.id)).click();
+    assert.deepEqual(site.opened, [OTHER_LIST_MAP.beatmapFile], name);
+  }
 });
 
 test("a filtered list is asked for with the filters the site puts in the address", async () => {
@@ -93,7 +109,8 @@ test("a filtered list is asked for with the filters the site puts in the address
       maxStars: 7,
       status: "UNRANKED",
       sort: "playCount",
-      sortDirection: "asc"
+      sortDirection: "asc",
+      showExplicit: true
     }
   ]);
 });

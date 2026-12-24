@@ -133,7 +133,7 @@ function firstInjectedDownload() {
 }
 
 function nativeDownloadUrl() {
-  const link = document.querySelector('a[href$=".sspm"], a[href$=".rhm"]');
+  const link = document.querySelector('a[href*=".sspm"], a[href*=".rhm"]');
   return link ? link.href : "";
 }
 
