@@ -275,6 +275,7 @@ class BrowserProbe {
       document: this.document,
       location: this.location,
       history: this.history,
+      localStorage: { getItem: () => null },
       setTimeout: timerApi,
       clearTimeout: clearTimer,
       fetch: (input: unknown, init?: { body?: string; signal?: AbortSignal }) => this.fetch(init),

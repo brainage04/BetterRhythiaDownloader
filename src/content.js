@@ -3,6 +3,7 @@
 
   const API_URL = "https://production.rhythia.com/api/getBeatmaps";
   const BUTTON_SELECTOR = "[data-brd-download-button]";
+  const SHOW_EXPLICIT_SETTING = "maps_show_explicit";
   const MAP_CARD_SELECTOR = [
     'a[href^="/maps/"]',
     'a[href^="https://www.rhythia.com/maps/"]',
@@ -14,7 +15,7 @@
     cache: new Map(),
     mapsById: new Map(),
     mapsKey: null,
-    scheduled: 0
+    requestedKey: null
   };
 
   const downloadIcon = `
@@ -31,8 +32,16 @@
     return window.location.pathname === "/maps";
   }
 
-  function routeKey() {
-    return window.location.pathname + window.location.search;
+  function showsExplicit() {
+    try {
+      return localStorage.getItem(SHOW_EXPLICIT_SETTING) !== "false";
+    } catch {
+      return true; // Chrome throws here when the user blocks the site's storage.
+    }
+  }
+
+  function listingKey() {
+    return `${window.location.pathname}${window.location.search} ${showsExplicit()}`;
   }
 
   function numberParam(params, name, fallback) {
@@ -60,7 +69,8 @@
       maxStars: numberParam(params, "maxStars", 20),
       status: stringParam(params, "status", "RANKED"),
       sort: stringParam(params, "sort", "newest"),
-      sortDirection: stringParam(params, "sortDirection", "desc")
+      sortDirection: stringParam(params, "sortDirection", "desc"),
+      showExplicit: showsExplicit()
     };
 
     for (const name of ["minLength", "maxLength", "creator"]) {
@@ -116,7 +126,7 @@
   }
 
   function decorateCards() {
-    if (!isMapsListing() || state.mapsKey !== routeKey() || state.mapsById.size === 0) return;
+    if (!isMapsListing() || state.mapsKey !== listingKey() || state.mapsById.size === 0) return;
 
     for (const card of document.querySelectorAll(MAP_CARD_SELECTOR)) {
       const mapId = getMapIdFromHref(card.getAttribute("href"));
@@ -136,6 +146,9 @@
   }
 
   async function loadMapsForCurrentRoute() {
+    const key = listingKey();
+    state.requestedKey = key;
+
     if (state.abortController) {
       state.abortController.abort();
       state.abortController = null;
@@ -147,7 +160,6 @@
       return;
     }
 
-    const key = routeKey();
     if (state.cache.has(key)) {
       state.mapsById = state.cache.get(key);
       state.mapsKey = key;
@@ -179,7 +191,11 @@
         throw new Error(data.error);
       }
 
-      if (controller.signal.aborted || state.abortController !== controller || routeKey() !== key) {
+      if (
+        controller.signal.aborted ||
+        state.abortController !== controller ||
+        listingKey() !== key
+      ) {
         return;
       }
 
@@ -203,34 +219,25 @@
     }
   }
 
-  function scheduleLoad() {
-    window.clearTimeout(state.scheduled);
-    state.scheduled = window.setTimeout(loadMapsForCurrentRoute, 100);
-  }
-
-  function installNavigationHooks() {
-    for (const method of ["pushState", "replaceState"]) {
-      const original = history[method];
-      history[method] = function patchedHistoryMethod(...args) {
-        const result = original.apply(this, args);
-        scheduleLoad();
-        return result;
-      };
+  // The site changes pages and filters without loading a new document, and its own history calls
+  // cannot be hooked from here: a content script has its own copy of the page's JavaScript objects.
+  // https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts#isolated_world
+  function handlePageChange() {
+    if (state.requestedKey === listingKey()) {
+      decorateCards();
+    } else {
+      loadMapsForCurrentRoute();
     }
-
-    window.addEventListener("popstate", scheduleLoad);
   }
 
   function start() {
-    installNavigationHooks();
-
-    const observer = new MutationObserver(decorateCards);
+    const observer = new MutationObserver(handlePageChange);
     observer.observe(document.documentElement, {
       childList: true,
       subtree: true
     });
 
-    scheduleLoad();
+    loadMapsForCurrentRoute();
   }
 
   start();
