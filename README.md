@@ -68,7 +68,7 @@ To build the Chrome Web Store upload package, run:
 npm run build:zip
 ```
 
-This writes `dist/better-rhythia-downloader-1.0.0.zip` with only the runtime extension files.
+This writes `dist/better-rhythia-downloader-1.0.1.zip` with only the runtime extension files.
 
 ### Files
 
