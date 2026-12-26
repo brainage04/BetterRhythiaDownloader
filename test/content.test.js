@@ -171,16 +171,18 @@ test("a list that keeps failing is asked for a limited number of times", async (
   assert.equal(site.asked.length, waits.length + 1, "a page change of the same list asked again");
 });
 
-test("leaving a list stops its repeated requests", async () => {
+test("leaving a list that failed does not disturb the request for the next one", async () => {
+  const PAST_FIRST_RETRY_MS = 1500;
   const site = openSite("https://www.rhythia.com/maps", {
     answer: (listing, { page }) =>
-      page === 1 ? new Response("", { status: 500 }) : Response.json(listing)
+      page === 1
+        ? new Response("", { status: 500 })
+        : delay(PAST_FIRST_RETRY_MS, Response.json(listing))
   });
   await delay(50);
   site.changeAddress("/maps?page=2");
   site.showCards(OTHER_LIST_MAP.id);
   await site.buttonOf(OTHER_LIST_MAP.id);
-  await delay(1500);
   assert.deepEqual(
     site.asked.map(({ page }) => page),
     [1, 2]
