@@ -19,7 +19,10 @@ const LISTING = JSON.parse(read("test/fixtures/getBeatmaps.json"));
 const OTHER_LIST_MAP = { id: 42, beatmapFile: "https://static.rhythia.com/other-list.rhm" };
 const WAIT_LIMIT_MS = 5000;
 
-function openSite(address, { storageBlocked = false, answer = Response.json, prepare } = {}) {
+function openSite(
+  address,
+  { storageBlocked = false, answer = (listing) => Response.json(listing), prepare } = {}
+) {
   const { window } = new JSDOM(PAGE, {
     url: address,
     contentType: "application/xhtml+xml",
