@@ -19,7 +19,10 @@ const LISTING = JSON.parse(read("test/fixtures/getBeatmaps.json"));
 const OTHER_LIST_MAP = { id: 42, beatmapFile: "https://static.rhythia.com/other-list.rhm" };
 const WAIT_LIMIT_MS = 5000;
 
-function openSite(address, { storageBlocked = false } = {}) {
+function openSite(
+  address,
+  { storageBlocked = false, answer = (listing) => Response.json(listing), prepare } = {}
+) {
   const { window } = new JSDOM(PAGE, {
     url: address,
     contentType: "application/xhtml+xml",
@@ -40,8 +43,9 @@ function openSite(address, { storageBlocked = false } = {}) {
     site.asked.push(wanted);
     const beatmaps =
       wanted.page === 1 && wanted.showExplicit !== false ? LISTING.beatmaps : [OTHER_LIST_MAP];
-    return Response.json({ ...LISTING, beatmaps });
+    return answer({ ...LISTING, beatmaps }, wanted);
   };
+  prepare?.(window);
   window.eval(script);
   // The page and the extension have separate JavaScript objects in Chrome, so the site's own call
   // never runs a function that the extension put on its copy of history.
@@ -125,4 +129,96 @@ test("a filtered list is asked for with the filters the site puts in the address
       showExplicit: true
     }
   ]);
+});
+
+test("the cards get buttons after a failed request for the list", async () => {
+  const failures = {
+    "no connection": () => Promise.reject(new TypeError("Failed to fetch")),
+    "server error": () => new Response("", { status: 500 }),
+    "API error": () => Response.json({ error: "listing unavailable" })
+  };
+  for (const fail of Object.values(failures)) {
+    let failed = false;
+    const site = openSite("https://www.rhythia.com/maps", {
+      answer(listing) {
+        if (failed) return Response.json(listing);
+        failed = true;
+        return fail();
+      }
+    });
+    await site.buttonOf(LISTING.beatmaps[0].id);
+    assert.equal(site.asked.length, 2);
+  }
+});
+
+test("a list that keeps failing is asked for a limited number of times", async () => {
+  const waits = [];
+  const site = openSite("https://www.rhythia.com/maps", {
+    answer: () => new Response("", { status: 500 }),
+    prepare(window) {
+      window.setTimeout = (run, ms) => {
+        waits.push(ms);
+        return setImmediate(run);
+      };
+      window.clearTimeout = clearImmediate;
+    }
+  });
+  await delay(100);
+  assert.equal(site.asked.length, waits.length + 1);
+  assert.ok(waits.length > 0, "the list is never asked for again");
+  site.showCards(LISTING.beatmaps[0].id);
+  await delay(100);
+  assert.equal(site.asked.length, waits.length + 1, "a page change of the same list asked again");
+});
+
+test("leaving a list that failed does not disturb the request for the next one", async () => {
+  const PAST_FIRST_RETRY_MS = 1500;
+  const site = openSite("https://www.rhythia.com/maps", {
+    answer: (listing, { page }) =>
+      page === 1
+        ? new Response("", { status: 500 })
+        : delay(PAST_FIRST_RETRY_MS, Response.json(listing))
+  });
+  await delay(50);
+  site.changeAddress("/maps?page=2");
+  site.showCards(OTHER_LIST_MAP.id);
+  await site.buttonOf(OTHER_LIST_MAP.id);
+  assert.deepEqual(
+    site.asked.map(({ page }) => page),
+    [1, 2]
+  );
+});
+
+test("Back and Forward load the list when the cards are already on the page", async () => {
+  const site = openSite("https://www.rhythia.com/maps");
+  await site.buttonOf(LISTING.beatmaps[0].id);
+  site.showCards(OTHER_LIST_MAP.id);
+  await delay(50);
+  site.changeAddress("/maps?page=2");
+  const window = site.document.defaultView;
+  window.dispatchEvent(new window.PopStateEvent("popstate"));
+  await site.buttonOf(OTHER_LIST_MAP.id);
+});
+
+test("a late answer for the previous list leaves the current list's buttons working", async () => {
+  let finishFirstList;
+  const site = openSite("https://www.rhythia.com/maps", {
+    answer: (listing, { page }) =>
+      page === 1
+        ? {
+            ok: true,
+            json: () => new Promise((resolve) => (finishFirstList = () => resolve(listing)))
+          }
+        : Response.json(listing)
+  });
+  await delay(50);
+  site.changeAddress("/maps?page=2");
+  site.showCards(OTHER_LIST_MAP.id);
+  await site.buttonOf(OTHER_LIST_MAP.id);
+
+  finishFirstList();
+  await delay(50);
+  site.showCards(OTHER_LIST_MAP.id, LISTING.beatmaps[0].id);
+  await site.buttonOf(OTHER_LIST_MAP.id);
+  assert.equal(site.card(LISTING.beatmaps[0].id).querySelector("button"), null);
 });

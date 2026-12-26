@@ -4,6 +4,7 @@
   const API_URL = "https://production.rhythia.com/api/getBeatmaps";
   const BUTTON_SELECTOR = "[data-brd-download-button]";
   const SHOW_EXPLICIT_SETTING = "maps_show_explicit";
+  const RETRY_DELAYS_MS = [1000, 5000, 15000];
   const MAP_CARD_SELECTOR = [
     'a[href^="/maps/"]',
     'a[href^="https://www.rhythia.com/maps/"]',
@@ -13,9 +14,11 @@
   const state = {
     abortController: null,
     cache: new Map(),
+    failedLoads: 0,
     mapsById: new Map(),
     mapsKey: null,
-    requestedKey: null
+    requestedKey: null,
+    retryTimer: null
   };
 
   const downloadIcon = `
@@ -147,7 +150,9 @@
 
   async function loadMapsForCurrentRoute() {
     const key = listingKey();
+    if (state.requestedKey !== key) state.failedLoads = 0;
     state.requestedKey = key;
+    window.clearTimeout(state.retryTimer);
 
     if (state.abortController) {
       state.abortController.abort();
@@ -211,12 +216,23 @@
     } catch (error) {
       if (error.name !== "AbortError") {
         console.warn("[Better Rhythia Downloader] Could not load map downloads.", error);
+        if (state.abortController === controller) retryLater();
       }
     } finally {
       if (state.abortController === controller) {
         state.abortController = null;
       }
     }
+  }
+
+  function retryLater() {
+    if (state.failedLoads === RETRY_DELAYS_MS.length) return;
+
+    state.retryTimer = window.setTimeout(
+      loadMapsForCurrentRoute,
+      RETRY_DELAYS_MS[state.failedLoads]
+    );
+    state.failedLoads += 1;
   }
 
   // The site changes pages and filters without loading a new document, and its own history calls
@@ -236,6 +252,7 @@
       childList: true,
       subtree: true
     });
+    window.addEventListener("popstate", handlePageChange);
 
     loadMapsForCurrentRoute();
   }
