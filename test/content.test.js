@@ -65,6 +65,15 @@ function openSite(
     }
     return site.card(id).querySelector("button[aria-label=Download]");
   };
+  site.buttonWithUrl = async (id, url) => {
+    const buttonFor = () => site.card(id)?.querySelector("button[aria-label=Download]");
+    const giveUp = Date.now() + WAIT_LIMIT_MS;
+    while (buttonFor()?.dataset.brdDownloadUrl !== url) {
+      assert.ok(Date.now() < giveUp, `the card of map ${id} never offered ${url}`);
+      await delay(10);
+    }
+    return buttonFor();
+  };
   return site;
 }
 
@@ -221,4 +230,71 @@ test("a late answer for the previous list leaves the current list's buttons work
   site.showCards(OTHER_LIST_MAP.id, LISTING.beatmaps[0].id);
   await site.buttonOf(OTHER_LIST_MAP.id);
   assert.equal(site.card(LISTING.beatmaps[0].id).querySelector("button"), null);
+});
+
+test("the button follows a card the site reuses for another map on a new page", async () => {
+  const site = openSite("https://www.rhythia.com/maps");
+  await site.buttonOf(LISTING.beatmaps[0].id);
+
+  const card = site.card(LISTING.beatmaps[0].id);
+  site.changeAddress("/maps?page=2");
+  card.setAttribute("href", `/maps/${OTHER_LIST_MAP.id}`);
+
+  const button = await site.buttonWithUrl(OTHER_LIST_MAP.id, OTHER_LIST_MAP.beatmapFile);
+  button.click();
+  assert.deepEqual(site.opened, [OTHER_LIST_MAP.beatmapFile]);
+  assert.equal(site.document.querySelectorAll("button[aria-label=Download]").length, 1);
+});
+
+test("an in-place card change updates or removes its button", async () => {
+  const site = openSite("https://www.rhythia.com/maps");
+  const [first, second] = LISTING.beatmaps;
+  await site.buttonOf(first.id);
+
+  const card = site.card(first.id);
+  const preview = card.querySelector("button:not([aria-label=Download])");
+  card.setAttribute("href", `/maps/${second.id}`);
+  await delay(0); // Deliver the href mutation before the next user action.
+  card.querySelector("button[aria-label=Download]").click();
+  assert.deepEqual(site.opened, [second.beatmapFile]);
+
+  card.setAttribute("href", "/maps/999");
+  await delay(0);
+  assert.equal(card.querySelector("button[aria-label=Download]"), null);
+  assert.equal(preview.isConnected, true);
+});
+
+test("buttons from a previous list are removed from cards the new list does not contain", async () => {
+  const site = openSite("https://www.rhythia.com/maps");
+  await site.buttonOf(LISTING.beatmaps[0].id);
+
+  const reused = site.card(LISTING.beatmaps[0].id);
+  site.changeAddress("/maps?page=2");
+  reused.setAttribute("href", "/maps/999");
+  const other = site.document.createElement("a");
+  other.setAttribute("href", `/maps/${OTHER_LIST_MAP.id}`);
+  site.document.querySelector("main").append(other);
+
+  await site.buttonOf(OTHER_LIST_MAP.id);
+  assert.equal(reused.querySelector("button[aria-label=Download]"), null);
+  assert.equal(site.document.querySelectorAll("button[aria-label=Download]").length, 1);
+});
+
+test("leaving the maps list removes its buttons without touching page elements", async () => {
+  const site = openSite("https://www.rhythia.com/maps");
+  await site.buttonOf(LISTING.beatmaps[0].id);
+  const pageButton = site.document.createElement("button");
+  pageButton.setAttribute("data-brd-download-button", "true");
+  site.document.querySelector("main").append(pageButton);
+
+  site.changeAddress("/maps/19975");
+  const window = site.document.defaultView;
+  window.dispatchEvent(new window.PopStateEvent("popstate"));
+  assert.equal(site.document.querySelectorAll("button[aria-label=Download]").length, 0);
+  assert.equal(pageButton.isConnected, true);
+
+  site.changeAddress("/maps");
+  window.dispatchEvent(new window.PopStateEvent("popstate"));
+  await site.buttonOf(LISTING.beatmaps[0].id);
+  assert.equal(site.document.querySelectorAll("button[aria-label=Download]").length, 3);
 });
