@@ -21,6 +21,9 @@
     retryTimer: null
   };
 
+  // Cleanup removes only buttons this script created, never page-owned elements.
+  const ownedButtons = new WeakSet();
+
   const downloadIcon = `
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
       stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -100,6 +103,7 @@
     button.type = "button";
     button.className = "brd-download-button";
     button.dataset.brdDownloadButton = "true";
+    ownedButtons.add(button);
     button.innerHTML = downloadIcon;
     updateButton(button, map);
 
@@ -128,24 +132,41 @@
     button.toggleAttribute("data-brd-unavailable", !map.beatmapFile);
   }
 
-  function decorateCards() {
-    if (!isMapsListing() || state.mapsKey !== listingKey() || state.mapsById.size === 0) return;
+  function ownedButtonIn(card) {
+    for (const button of card.querySelectorAll(BUTTON_SELECTOR)) {
+      if (ownedButtons.has(button)) return button;
+    }
+    return null;
+  }
 
+  function removeOwnedButtons(keep) {
+    for (const button of document.querySelectorAll(BUTTON_SELECTOR)) {
+      if (ownedButtons.has(button) && !keep?.has(button)) button.remove();
+    }
+  }
+
+  function decorateCards() {
+    if (!isMapsListing() || state.mapsKey !== listingKey()) return;
+
+    const keptButtons = new WeakSet();
     for (const card of document.querySelectorAll(MAP_CARD_SELECTOR)) {
       const mapId = getMapIdFromHref(card.getAttribute("href"));
-      if (!mapId) continue;
-
-      const map = state.mapsById.get(mapId);
+      const map = mapId === null ? null : state.mapsById.get(mapId);
       if (!map) continue;
 
-      const existing = card.querySelector(BUTTON_SELECTOR);
+      const existing = ownedButtonIn(card);
       if (existing) {
         updateButton(existing, map);
+        keptButtons.add(existing);
         continue;
       }
 
-      card.append(createDownloadButton(map));
+      const button = createDownloadButton(map);
+      card.append(button);
+      keptButtons.add(button);
     }
+
+    removeOwnedButtons(keptButtons);
   }
 
   async function loadMapsForCurrentRoute() {
@@ -162,6 +183,7 @@
     if (!isMapsListing()) {
       state.mapsById = new Map();
       state.mapsKey = null;
+      removeOwnedButtons();
       return;
     }
 
@@ -176,6 +198,7 @@
     state.abortController = controller;
     state.mapsById = new Map();
     state.mapsKey = null;
+    removeOwnedButtons();
 
     try {
       const response = await fetch(API_URL, {
@@ -248,7 +271,10 @@
 
   function start() {
     const observer = new MutationObserver(handlePageChange);
+    // Route changes can reuse card elements and rewrite their href without replacing nodes.
     observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["href"],
       childList: true,
       subtree: true
     });

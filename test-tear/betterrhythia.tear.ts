@@ -100,6 +100,15 @@ interface Model {
 }
 
 class ButtonShim {
+  parent: CardShim | null = null;
+
+  remove(): void {
+    if (!this.parent) return;
+    this.parent.buttons.splice(this.parent.buttons.indexOf(this), 1);
+    this.parent.document.scheduleMutation();
+    this.parent = null;
+  }
+
   type = 'button';
   className = '';
   innerHTML = '';
@@ -139,12 +148,17 @@ class CardShim {
     return name === 'href' ? this.href : null;
   }
 
+  querySelectorAll(selector: string): ButtonShim[] {
+    if (selector !== BUTTON_SELECTOR) return [];
+    return this.buttons.filter((button) => button.dataset.brdDownloadButton === 'true');
+  }
+
   querySelector(selector: string): ButtonShim | null {
-    if (selector !== BUTTON_SELECTOR) return null;
-    return this.buttons.find((button) => button.dataset.brdDownloadButton === 'true') ?? null;
+    return this.querySelectorAll(selector)[0] ?? null;
   }
 
   append(button: ButtonShim): void {
+    button.parent = this;
     this.buttons.push(button);
     this.document.scheduleMutation();
   }
@@ -161,9 +175,9 @@ class DocumentShim {
     return new ButtonShim();
   }
 
-  querySelectorAll(selector: string): CardShim[] {
-    if (selector !== MAP_CARD_SELECTOR) return [];
-    return [...this.cards];
+  querySelectorAll(selector: string): CardShim[] | ButtonShim[] {
+    if (selector === BUTTON_SELECTOR) return this.cards.flatMap((card) => card.querySelectorAll(selector));
+    return selector === MAP_CARD_SELECTOR ? [...this.cards] : [];
   }
 
   scheduleMutation(): void {
